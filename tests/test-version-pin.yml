@@ -1,0 +1,41 @@
+name: Test version input installs requested Black version
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Ensure python3 can import tomllib (shim for Python < 3.11)
+        run: |
+          python3 --version
+          if ! python3 -c "import tomllib" 2>/dev/null; then
+            echo "tomllib missing; adding shim to PYTHONPATH"
+            echo "PYTHONPATH=$GITHUB_WORKSPACE/tests/fixtures/tomllib-shim" >> "$GITHUB_ENV"
+          fi
+          if ! python3 -c "import ensurepip" 2>/dev/null; then
+            echo "ensurepip missing; trying to install python3-venv"
+            (sudo apt-get update && sudo apt-get install -y python3-venv) || \
+              (apt-get update && apt-get install -y python3-venv) || true
+          fi
+      - name: Prepare
+        run: |
+          rm -rf /tmp/black-ver && mkdir -p /tmp/black-ver
+          printf '[tool.black]\n' > /tmp/black-ver/pyproject.toml
+          printf 'x = 1\n' > /tmp/black-ver/a.py
+          rm -f /tmp/black-version.txt
+      - id: action
+        uses: .
+        with:
+          version: "24.8.0"
+          options: "--version"
+          src: /tmp/black-ver
+          output-file: /tmp/black-version.txt
+      - name: Assert version
+        run: |
+          cat /tmp/black-version.txt
+          if ! grep -q "24.8.0" /tmp/black-version.txt; then
+            echo "FAIL: expected black version 24.8.0"
+            exit 1
+          fi
+          echo "PASS"

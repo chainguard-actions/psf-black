@@ -1,0 +1,48 @@
+name: Test deprecated black_args input
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Ensure python3 can import tomllib (shim for Python < 3.11)
+        run: |
+          python3 --version
+          if ! python3 -c "import tomllib" 2>/dev/null; then
+            echo "tomllib missing; adding shim to PYTHONPATH"
+            echo "PYTHONPATH=$GITHUB_WORKSPACE/tests/fixtures/tomllib-shim" >> "$GITHUB_ENV"
+          fi
+          if ! python3 -c "import ensurepip" 2>/dev/null; then
+            echo "ensurepip missing; trying to install python3-venv"
+            (sudo apt-get update && sudo apt-get install -y python3-venv) || \
+              (apt-get update && apt-get install -y python3-venv) || true
+          fi
+      - name: Create badly formatted source
+        run: |
+          rm -rf /tmp/black-args && mkdir -p /tmp/black-args
+          printf '[tool.black]\nline-length = 88\n' > /tmp/black-args/pyproject.toml
+          printf "def g(x,y):\n  return x*y\n" > /tmp/black-args/g.py
+      - id: action
+        uses: .
+        with:
+          version: "24.10.0"
+          # black_args overrides options/src; no --check, so the file is reformatted
+          black_args: "-q /tmp/black-args"
+          src: /tmp/does-not-exist
+      - name: Assert file was reformatted via black_args
+        env:
+          OUTCOME: ${{ steps.action.outcome }}
+        run: |
+          echo "outcome: $OUTCOME"
+          cat /tmp/black-args/g.py
+          if [ "$OUTCOME" != "success" ]; then
+            echo "FAIL: expected success"
+            exit 1
+          fi
+          expected="$(printf 'def g(x, y):\n    return x * y\n')"
+          if [ "$(cat /tmp/black-args/g.py)" != "$expected" ]; then
+            echo "FAIL: file not reformatted"
+            exit 1
+          fi
+          echo "PASS"

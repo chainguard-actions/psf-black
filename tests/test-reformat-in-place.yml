@@ -1,0 +1,47 @@
+name: Test reformatting files in place
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Ensure python3 can import tomllib (shim for Python < 3.11)
+        run: |
+          python3 --version
+          if ! python3 -c "import tomllib" 2>/dev/null; then
+            echo "tomllib missing; adding shim to PYTHONPATH"
+            echo "PYTHONPATH=$GITHUB_WORKSPACE/tests/fixtures/tomllib-shim" >> "$GITHUB_ENV"
+          fi
+          if ! python3 -c "import ensurepip" 2>/dev/null; then
+            echo "ensurepip missing; trying to install python3-venv"
+            (sudo apt-get update && sudo apt-get install -y python3-venv) || \
+              (apt-get update && apt-get install -y python3-venv) || true
+          fi
+      - name: Create badly formatted source
+        run: |
+          rm -rf /tmp/black-fix && mkdir -p /tmp/black-fix
+          printf '[tool.black]\nline-length = 88\n' > /tmp/black-fix/pyproject.toml
+          printf "def f(a,b):\n  return a+b\n" > /tmp/black-fix/fix.py
+      - id: action
+        uses: .
+        with:
+          version: "24.10.0"
+          options: "--verbose"
+          src: /tmp/black-fix
+      - name: Assert file was reformatted
+        env:
+          OUTCOME: ${{ steps.action.outcome }}
+        run: |
+          echo "outcome: $OUTCOME"
+          cat /tmp/black-fix/fix.py
+          if [ "$OUTCOME" != "success" ]; then
+            echo "FAIL: expected success"
+            exit 1
+          fi
+          expected="$(printf 'def f(a, b):\n    return a + b\n')"
+          if [ "$(cat /tmp/black-fix/fix.py)" != "$expected" ]; then
+            echo "FAIL: file was not reformatted as expected"
+            exit 1
+          fi
+          echo "PASS"
